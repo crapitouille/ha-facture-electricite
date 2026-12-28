@@ -67,6 +67,17 @@ input_number:
     step: 0.05
     mode: box
     unit_of_measurement: "CHF"
+  # Achat d'électricité déjà payé AVANT le début du suivi des coûts (facture de
+  # l'année en cours seulement). Laisser à 0 si le suivi des kWh et des coûts a
+  # commencé en même temps. Ignoré automatiquement dès l'année suivante.
+  facture_achat_avant_suivi:
+    name: "Facture achat avant suivi des coûts"
+    icon: mdi:cash-minus
+    min: 0
+    max: 100000
+    step: 0.05
+    mode: box
+    unit_of_measurement: "CHF"
 
 # Date de début du suivi du comparatif DOUBLE / VARIO (posée au premier démarrage)
 input_datetime:
@@ -306,7 +317,8 @@ template:
           {{ ns.v | max if ns.v | length > 0 else none }}
         availability: "{{ state_attr(states('input_text.facture_source_grille_vario'), 'prices') is not none }}"
 
-  # 2. Facture estimée = kWh × prix HP/HC − reprise de l'injection + frais fixes (au prorata)
+  # 2. Facture estimée = coût d'achat DOUBLE (kWh × prix du moment) − reprise de l'injection
+  #    + frais fixes (au prorata, depuis le début du suivi)
   - sensor:
       - name: "Facture estimée jour"
         unique_id: facture_estimee_jour
@@ -314,15 +326,15 @@ template:
         state_class: measurement
         icon: mdi:cash-multiple
         state: >
-          {% set achat = states('sensor.facture_conso_hp_jour') | float(0) * states('sensor.facture_prix_hp') | float(0)
-                       + states('sensor.facture_conso_hc_jour') | float(0) * states('sensor.facture_prix_hc') | float(0) %}
+          {# Achat = coût DOUBLE déjà valorisé au prix du moment (sensor.facture_cout_double_jour) #}
+          {% set achat = states('sensor.facture_cout_double_jour') | float(0) %}
           {% set credit = states('sensor.facture_injection_jour') | float(0) * states('input_number.facture_prix_reprise_injection') | float(0) %}
           {% set mdays = ((now().replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day %}
           {% set fixe = states('input_number.facture_frais_fixes_mensuels') | float(0) / mdays %}
           {{ (achat - credit + fixe) | round(2) }}
         availability: >
           {{ has_value('sensor.facture_prix_hp') and has_value('sensor.facture_prix_hc')
-             and has_value('sensor.facture_conso_hp_jour') and has_value('sensor.facture_conso_hc_jour')
+             and has_value('sensor.facture_cout_double_jour')
              and has_value('sensor.facture_injection_jour') }}
       - name: "Facture estimée mois"
         unique_id: facture_estimee_mois
@@ -330,8 +342,8 @@ template:
         state_class: measurement
         icon: mdi:cash-multiple
         state: >
-          {% set achat = states('sensor.facture_conso_hp_mois') | float(0) * states('sensor.facture_prix_hp') | float(0)
-                       + states('sensor.facture_conso_hc_mois') | float(0) * states('sensor.facture_prix_hc') | float(0) %}
+          {# Achat = coût DOUBLE déjà valorisé au prix du moment (sensor.facture_cout_double_mois) #}
+          {% set achat = states('sensor.facture_cout_double_mois') | float(0) %}
           {% set credit = states('sensor.facture_injection_mois') | float(0) * states('input_number.facture_prix_reprise_injection') | float(0) %}
           {% set mdays = ((now().replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day %}
           {# Frais fixes comptés depuis le début du suivi (ou le 1er du mois si le suivi est plus ancien) #}
@@ -341,7 +353,7 @@ template:
           {{ (achat - credit + fixe) | round(2) }}
         availability: >
           {{ has_value('sensor.facture_prix_hp') and has_value('sensor.facture_prix_hc')
-             and has_value('sensor.facture_conso_hp_mois') and has_value('sensor.facture_conso_hc_mois')
+             and has_value('sensor.facture_cout_double_mois')
              and has_value('sensor.facture_injection_mois') }}
       - name: "Facture estimée année"
         unique_id: facture_estimee_annee
@@ -349,8 +361,10 @@ template:
         state_class: measurement
         icon: mdi:cash-multiple
         state: >
-          {% set achat = states('sensor.facture_conso_hp_annee') | float(0) * states('sensor.facture_prix_hp') | float(0)
-                       + states('sensor.facture_conso_hc_annee') | float(0) * states('sensor.facture_prix_hc') | float(0) %}
+          {# Achat = coût DOUBLE valorisé au prix du moment depuis le début du suivi des coûts,
+             plus l'achat antérieur (réglage) l'année où le suivi des coûts a commencé #}
+          {% set avant = states('input_number.facture_achat_avant_suivi') | float(0) if states('input_datetime.facture_suivi_depuis')[:4] | int(0) == now().year else 0 %}
+          {% set achat = states('sensor.facture_cout_double_annee') | float(0) + avant %}
           {% set credit = states('sensor.facture_injection_annee') | float(0) * states('input_number.facture_prix_reprise_injection') | float(0) %}
           {% set mdays = ((now().replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)).day %}
           {# Frais fixes comptés depuis le début du suivi (ou le 1er janvier si le suivi est plus ancien) #}
@@ -365,7 +379,7 @@ template:
           {{ (achat - credit + fixe) | round(2) }}
         availability: >
           {{ has_value('sensor.facture_prix_hp') and has_value('sensor.facture_prix_hc')
-             and has_value('sensor.facture_conso_hp_annee') and has_value('sensor.facture_conso_hc_annee')
+             and has_value('sensor.facture_cout_double_annee')
              and has_value('sensor.facture_injection_annee') }}
 
   # 3. Coûts cumulés DOUBLE et VARIO : chaque kWh importé est valorisé au prix du moment.

@@ -1,0 +1,341 @@
+# =============================================================================
+#  Économies des automatismes (OPTIONNEL) — borne VE, batterie, ECS (PAC)
+#  Package Home Assistant (à placer dans /config/packages/, à côté de
+#  facture_electricite.yaml, dont il dépend)
+#
+#  Principe : économie = kWh × (prix de référence − prix payé), valorisée au prix
+#  du moment. Le prix de référence est le prix HP (réglable). Le calcul va vers
+#  l'avant seulement, rien n'est rétroactif. Ce sont des estimations.
+#
+#  ┌────────────────────────────────────────────────────────────────────────┐
+#  │ ENTITÉS À ADAPTER (celles de l'installation d'origine)                 │
+#  ├──────────────────┬─────────────────────────────────────────────────────┤
+#  │ Borne go-e       │ sensor.go_e_energie_charge_solaire / _reseau        │
+#  │                  │ (kWh cumulés, créés par go_e_package.yaml)          │
+#  │ Batterie         │ sensor.gx_device_dc_battery_charge_energy /         │
+#  │                  │ sensor.gx_device_dc_battery_discharge_energy        │
+#  │                  │ (kWh cumulés, Victron GX)                           │
+#  │                  │ binary_sensor.batterie_hc_fenetre_tarif_bas         │
+#  │                  │ (ON = la batterie se charge au tarif bas ; sans     │
+#  │                  │ équivalent, remplacer par                           │
+#  │                  │ is_state('sensor.facture_tarif_actif', 'HC'))       │
+#  │ ECS (PAC)        │ sensor.shellypro3em_pac_energy / _power             │
+#  │                  │ sensor.facture_ecs_ballon_tendance                  │
+#  │                  │ sensor.facture_ecs_circuit_tendance                 │
+#  │                  │ (2 helpers « Dérivée » à créer, voir le README)     │
+#  │                  │ sensor.ecs_raison (optionnel : « Solaire » ou       │
+#  │                  │ « Solaire fort » = ECS payée au prix de reprise)    │
+#  └──────────────────┴─────────────────────────────────────────────────────┘
+#  Un bloc dont tu n'as pas le matériel peut être supprimé : ses valeurs
+#  restent simplement à 0 dans les totaux.
+# =============================================================================
+
+# ── Réglages ──────────────────────────────────────────────────────────────────
+input_number:
+  facture_economies_prix_reference:
+    name: "Facture économies prix de référence"
+    icon: mdi:tag-outline
+    min: 0
+    max: 1
+    step: 0.0001
+    mode: box
+    unit_of_measurement: "CHF/kWh"
+    # 0 = utiliser le prix HP
+  facture_ecs_seuil_ballon:
+    name: "Facture ECS seuil de montée du ballon"
+    icon: mdi:thermometer-chevron-up
+    min: 1
+    max: 30
+    step: 1
+    mode: box
+    unit_of_measurement: "°C/h"
+  facture_ecs_seuil_circuit:
+    name: "Facture ECS seuil de montée du circuit"
+    icon: mdi:thermometer-chevron-up
+    min: 0
+    max: 20
+    step: 0.5
+    mode: box
+    unit_of_measurement: "°C/h"
+
+input_datetime:
+  facture_economies_suivi_depuis:
+    name: "Facture économies suivies depuis"
+    icon: mdi:calendar-start
+    has_date: true
+    has_time: true
+
+input_boolean:
+  # Interne : évite de réécrire les valeurs par défaut à chaque redémarrage
+  facture_economies_initialise:
+    name: "Facture économies initialisées"
+    icon: mdi:check-circle-outline
+
+# ── Compteurs jour / mois / année (utility_meter) ─────────────────────────────
+utility_meter:
+  facture_economie_borne_jour:
+    name: "Facture économie borne jour"
+    unique_id: facture_economie_borne_jour
+    source: sensor.facture_economie_cumulee_borne
+    cycle: daily
+    periodically_resetting: true
+  facture_economie_borne_mois:
+    name: "Facture économie borne mois"
+    unique_id: facture_economie_borne_mois
+    source: sensor.facture_economie_cumulee_borne
+    cycle: monthly
+    periodically_resetting: true
+  facture_economie_borne_annee:
+    name: "Facture économie borne année"
+    unique_id: facture_economie_borne_annee
+    source: sensor.facture_economie_cumulee_borne
+    cycle: yearly
+    periodically_resetting: true
+  # Batterie et ECS : l'économie peut être négative sur une période (charge
+  # avant décharge) : net_consumption, sans remise à zéro de la source.
+  facture_economie_batterie_jour:
+    name: "Facture économie batterie jour"
+    unique_id: facture_economie_batterie_jour
+    source: sensor.facture_economie_cumulee_batterie
+    cycle: daily
+    net_consumption: true
+    periodically_resetting: false
+  facture_economie_batterie_mois:
+    name: "Facture économie batterie mois"
+    unique_id: facture_economie_batterie_mois
+    source: sensor.facture_economie_cumulee_batterie
+    cycle: monthly
+    net_consumption: true
+    periodically_resetting: false
+  facture_economie_batterie_annee:
+    name: "Facture économie batterie année"
+    unique_id: facture_economie_batterie_annee
+    source: sensor.facture_economie_cumulee_batterie
+    cycle: yearly
+    net_consumption: true
+    periodically_resetting: false
+  facture_economie_ecs_jour:
+    name: "Facture économie ECS jour"
+    unique_id: facture_economie_ecs_jour
+    source: sensor.facture_economie_cumulee_ecs
+    cycle: daily
+    net_consumption: true
+    periodically_resetting: false
+  facture_economie_ecs_mois:
+    name: "Facture économie ECS mois"
+    unique_id: facture_economie_ecs_mois
+    source: sensor.facture_economie_cumulee_ecs
+    cycle: monthly
+    net_consumption: true
+    periodically_resetting: false
+  facture_economie_ecs_annee:
+    name: "Facture économie ECS année"
+    unique_id: facture_economie_ecs_annee
+    source: sensor.facture_economie_cumulee_ecs
+    cycle: yearly
+    net_consumption: true
+    periodically_resetting: false
+
+# ── Capteurs template ─────────────────────────────────────────────────────────
+template:
+  # 1. Borne VE : charge solaire payée au prix de reprise, charge réseau au prix
+  #    DOUBLE du moment. Le dernier relevé de chaque compteur est mémorisé dans les
+  #    attributs releve_* ; un saut négatif ou de plus de 50 kWh est ignoré.
+  - triggers:
+      - trigger: state
+        entity_id:
+          - sensor.go_e_energie_charge_solaire
+          - sensor.go_e_energie_charge_reseau
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+    variables:
+      est_solaire: "{{ trigger.entity_id is defined and trigger.entity_id == 'sensor.go_e_energie_charge_solaire' }}"
+      releve: "{{ trigger.to_state.state | float(none) if trigger.to_state is defined and trigger.to_state is not none else none }}"
+      prev: "{{ state_attr('sensor.facture_economie_cumulee_borne', 'releve_solaire' if est_solaire else 'releve_reseau') | float(none) }}"
+      delta: "{{ (releve - prev) if releve is not none and prev is not none and releve >= prev and (releve - prev) < 50 else 0 }}"
+      ref: >
+        {% set c = states('input_number.facture_economies_prix_reference') | float(0) %}
+        {{ c if c > 0 else states('sensor.facture_prix_hp') | float(0) }}
+      paye: >
+        {{ states('input_number.facture_prix_reprise_injection') | float(0) if est_solaire else states('sensor.facture_prix_double_maintenant') | float(0) }}
+      gain: "{{ (delta | float(0)) * ((ref | float(0)) - (paye | float(0))) }}"
+    sensor:
+      - name: "Facture économie cumulée borne"
+        unique_id: facture_economie_cumulee_borne
+        unit_of_measurement: "CHF"
+        state_class: total
+        icon: mdi:ev-station
+        state: "{{ (this.state | float(0) + gain | float(0)) | round(6) }}"
+        attributes:
+          releve_solaire: "{{ releve if est_solaire and releve is not none else this.attributes.get('releve_solaire') }}"
+          releve_reseau: "{{ releve if (not est_solaire) and releve is not none else this.attributes.get('releve_reseau') }}"
+          eco_solaire: "{{ ((this.attributes.get('eco_solaire') | float(0)) + (gain | float(0) if est_solaire else 0)) | round(6) }}"
+          eco_reseau: "{{ ((this.attributes.get('eco_reseau') | float(0)) + (gain | float(0) if not est_solaire else 0)) | round(6) }}"
+
+  # 2. Batterie : kWh déchargés valorisés au prix DOUBLE du moment (achat évité),
+  #    kWh chargés valorisés au prix DOUBLE dans la fenêtre tarif bas (charge
+  #    réseau), sinon au prix de reprise (charge solaire). Les compteurs de la
+  #    batterie incluent les pertes : l'économie est nette. Elle peut être négative
+  #    un jour donné (charge de nuit avant la décharge du lendemain).
+  - triggers:
+      - trigger: state
+        entity_id:
+          - sensor.gx_device_dc_battery_charge_energy
+          - sensor.gx_device_dc_battery_discharge_energy
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/15"
+    variables:
+      est_charge: "{{ trigger.entity_id is defined and trigger.entity_id == 'sensor.gx_device_dc_battery_charge_energy' }}"
+      est_decharge: "{{ trigger.entity_id is defined and trigger.entity_id == 'sensor.gx_device_dc_battery_discharge_energy' }}"
+      releve: "{{ trigger.to_state.state | float(none) if trigger.to_state is defined and trigger.to_state is not none else none }}"
+      prev: "{{ state_attr('sensor.facture_economie_cumulee_batterie', 'releve_charge' if est_charge else 'releve_decharge') | float(none) }}"
+      delta: "{{ (releve - prev) if releve is not none and prev is not none and releve >= prev and (releve - prev) < 50 else 0 }}"
+      prix: >
+        {# À ADAPTER : fenêtre de charge au tarif bas (ex. is_state('sensor.facture_tarif_actif', 'HC')) #}
+        {% if est_charge and not is_state('binary_sensor.batterie_hc_fenetre_tarif_bas', 'on') %}
+          {{ states('input_number.facture_prix_reprise_injection') | float(0) }}
+        {% else %}
+          {{ states('sensor.facture_prix_double_maintenant') | float(0) }}
+        {% endif %}
+      gain: "{{ (delta | float(0)) * (prix | float(0)) * (-1 if est_charge else 1) }}"
+    sensor:
+      - name: "Facture économie cumulée batterie"
+        unique_id: facture_economie_cumulee_batterie
+        unit_of_measurement: "CHF"
+        state_class: total
+        icon: mdi:home-battery
+        state: "{{ (this.state | float(0) + gain | float(0)) | round(6) }}"
+        attributes:
+          releve_charge: "{{ releve if est_charge and releve is not none else this.attributes.get('releve_charge') }}"
+          releve_decharge: "{{ releve if est_decharge and releve is not none else this.attributes.get('releve_decharge') }}"
+          valeur_decharge: "{{ ((this.attributes.get('valeur_decharge') | float(0)) + (gain | float(0) if est_decharge else 0)) | round(6) }}"
+          cout_charge: "{{ ((this.attributes.get('cout_charge') | float(0)) + (-(gain | float(0)) if est_charge else 0)) | round(6) }}"
+
+  # 3. ECS (PAC) : consommation du Shelly de la PAC comptée uniquement pendant la
+  #    production d'eau chaude. La PAC fait l'un OU l'autre :
+  #     - chauffage : la température du circuit de chauffage MONTE ;
+  #     - ECS : la sonde du ballon monte nettement, ou le circuit de chauffage ne
+  #       monte plus (la chaleur part vers le ballon), PAC en marche (> 300 W).
+  #    Seuils réglables (°C/h) : facture_ecs_seuil_ballon et facture_ecs_seuil_circuit.
+  - binary_sensor:
+      - name: "Facture ECS production en cours"
+        unique_id: facture_ecs_production_en_cours
+        icon: mdi:water-boiler
+        state: >
+          {% set hw = states('sensor.facture_ecs_ballon_tendance') | float(0) %}
+          {% set hc = states('sensor.facture_ecs_circuit_tendance') | float(0) %}
+          {{ states('sensor.shellypro3em_pac_power') | float(0) > 300
+             and (hw > states('input_number.facture_ecs_seuil_ballon') | float(6)
+                  or hc < states('input_number.facture_ecs_seuil_circuit') | float(3)) }}
+        availability: >
+          {{ is_number(states('sensor.facture_ecs_ballon_tendance'))
+             and is_number(states('sensor.facture_ecs_circuit_tendance'))
+             and is_number(states('sensor.shellypro3em_pac_power')) }}
+
+  # L'énergie du compteur PAC (mise à jour chaque minute) est attribuée à l'ECS ou
+  # au chauffage (veille comprise) selon l'état de la production ECS à cet instant.
+  # Économie ECS : kWh d'ECS × (prix de référence − prix payé), où le prix payé est
+  # le prix de reprise si la consigne ECS est en palier solaire (sensor.ecs_raison
+  # = « Solaire » ou « Solaire fort »), sinon le prix DOUBLE du moment.
+  - triggers:
+      - trigger: state
+        entity_id: sensor.shellypro3em_pac_energy
+      - trigger: homeassistant
+        event: start
+    variables:
+      releve: "{{ trigger.to_state.state | float(none) if trigger.to_state is defined and trigger.to_state is not none else none }}"
+      prev: "{{ state_attr('sensor.facture_energie_pac_ecs', 'releve_pac') | float(none) }}"
+      delta: "{{ (releve - prev) if releve is not none and prev is not none and releve >= prev and (releve - prev) < 20 else 0 }}"
+      ecs: "{{ is_state('binary_sensor.facture_ecs_production_en_cours', 'on') }}"
+      ref: >
+        {% set c = states('input_number.facture_economies_prix_reference') | float(0) %}
+        {{ c if c > 0 else states('sensor.facture_prix_hp') | float(0) }}
+      paye: >
+        {{ states('input_number.facture_prix_reprise_injection') | float(0)
+           if states('sensor.ecs_raison') | trim in ['Solaire', 'Solaire fort']
+           else states('sensor.facture_prix_double_maintenant') | float(0) }}
+      gain: "{{ (delta | float(0)) * ((ref | float(0)) - (paye | float(0))) if ecs else 0 }}"
+    sensor:
+      - name: "Facture énergie PAC ECS"
+        unique_id: facture_energie_pac_ecs
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:water-boiler
+        state: "{{ (this.state | float(0) + (delta | float(0) if ecs else 0)) | round(5) }}"
+        attributes:
+          releve_pac: "{{ releve if releve is not none else this.attributes.get('releve_pac') }}"
+      - name: "Facture énergie PAC chauffage"
+        unique_id: facture_energie_pac_chauffage
+        unit_of_measurement: "kWh"
+        device_class: energy
+        state_class: total_increasing
+        icon: mdi:radiator
+        state: "{{ (this.state | float(0) + (0 if ecs else delta | float(0))) | round(5) }}"
+      - name: "Facture économie cumulée ECS"
+        unique_id: facture_economie_cumulee_ecs
+        unit_of_measurement: "CHF"
+        state_class: total
+        icon: mdi:water-boiler
+        state: "{{ (this.state | float(0) + gain | float(0)) | round(6) }}"
+
+  # 4. Totaux (borne + batterie + ECS)
+  - sensor:
+      - name: "Facture économie totale jour"
+        unique_id: facture_economie_totale_jour
+        unit_of_measurement: "CHF"
+        state_class: measurement
+        icon: mdi:piggy-bank-outline
+        state: "{{ (states('sensor.facture_economie_borne_jour') | float(0) + states('sensor.facture_economie_batterie_jour') | float(0) + states('sensor.facture_economie_ecs_jour') | float(0)) | round(2) }}"
+      - name: "Facture économie totale mois"
+        unique_id: facture_economie_totale_mois
+        unit_of_measurement: "CHF"
+        state_class: measurement
+        icon: mdi:piggy-bank-outline
+        state: "{{ (states('sensor.facture_economie_borne_mois') | float(0) + states('sensor.facture_economie_batterie_mois') | float(0) + states('sensor.facture_economie_ecs_mois') | float(0)) | round(2) }}"
+      - name: "Facture économie totale année"
+        unique_id: facture_economie_totale_annee
+        unit_of_measurement: "CHF"
+        state_class: measurement
+        icon: mdi:piggy-bank-outline
+        state: "{{ (states('sensor.facture_economie_borne_annee') | float(0) + states('sensor.facture_economie_batterie_annee') | float(0) + states('sensor.facture_economie_ecs_annee') | float(0)) | round(2) }}"
+
+# ── Valeurs par défaut au premier démarrage (une seule fois) ──────────────────
+automation:
+  - id: facture_economies_defauts
+    alias: "Facture économies : valeurs par défaut au démarrage"
+    description: >-
+      Pose une seule fois les seuils de détection ECS et la date de début du suivi
+      des économies (input_boolean.facture_economies_initialise).
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+    conditions:
+      - condition: state
+        entity_id: input_boolean.facture_economies_initialise
+        state: "off"
+    actions:
+      - delay: "00:00:30"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.facture_ecs_seuil_ballon
+        data:
+          value: 6
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.facture_ecs_seuil_circuit
+        data:
+          value: 3
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.facture_economies_suivi_depuis
+        data:
+          datetime: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.facture_economies_initialise

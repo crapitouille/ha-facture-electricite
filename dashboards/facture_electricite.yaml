@@ -1,56 +1,53 @@
 # Dashboard « Facture électricité » — à coller dans l'éditeur de configuration brute
 # (Paramètres > Tableaux de bord > ⋮ > Modifier > ⋮ > Éditeur de configuration brute)
+# Vues : Facture et comparatif / Économies (optionnelle) / Paramètres
 title: Facture électricité
 views:
-- title: Facture et comparatif
-  path: facture
-  icon: mdi:cash-multiple
-  type: sections
+- icon: mdi:cash-multiple
   max_columns: 3
+  path: facture
   sections:
-  - type: grid
-    cards:
-    - type: heading
-      heading: Facture estimée
+  - cards:
+    - heading: Facture estimée
       icon: mdi:cash-multiple
-    - type: tile
-      entity: sensor.facture_estimee_jour
-      name: Aujourd'hui
+      type: heading
+    - entity: sensor.facture_estimee_jour
       grid_options:
         columns: 4
       icon: mdi:calendar-today
+      name: Aujourd'hui
+      type: tile
       vertical: true
-    - type: tile
-      entity: sensor.facture_estimee_mois
-      name: Ce mois
+    - entity: sensor.facture_estimee_mois
       grid_options:
         columns: 4
       icon: mdi:calendar-month
+      name: Ce mois
+      type: tile
       vertical: true
-    - type: tile
-      entity: sensor.facture_estimee_annee
-      name: Cette année
+    - entity: sensor.facture_estimee_annee
       grid_options:
         columns: 4
       icon: mdi:calendar
+      name: Cette année
+      type: tile
       vertical: true
-    - type: markdown
-      content: |-
-        {% set ph = states('sensor.facture_prix_hp')|float(0) %}{% set pc = states('sensor.facture_prix_hc')|float(0) %}{% set pi = states('input_number.facture_prix_reprise_injection')|float(0) %}
+    - content: |-
+        {% set pi = states('input_number.facture_prix_reprise_injection')|float(0) %}{% set avant = states('input_number.facture_achat_avant_suivi')|float(0) if states('input_datetime.facture_suivi_depuis')[:4]|int(0) == now().year else 0 %}
         | Période | HP (kWh) | HC (kWh) | Achat | Reprise | Frais fixes | **Total** |
         |:--|--:|--:|--:|--:|--:|--:|
-        {% for label, k in [("Aujourd'hui","jour"),("Ce mois","mois"),("Cette année","annee")] %}{% set hp = states('sensor.facture_conso_hp_' ~ k)|float(0) %}{% set hc = states('sensor.facture_conso_hc_' ~ k)|float(0) %}{% set inj = states('sensor.facture_injection_' ~ k)|float(0) %}{% set achat = hp*ph + hc*pc %}{% set credit = inj*pi %}{% set total = states('sensor.facture_estimee_' ~ k)|float(0) %}{% set fixe = [total - achat + credit, 0] | max %}| {{ label }} | {{ '%.1f'|format(hp) }} | {{ '%.1f'|format(hc) }} | {{ '%.2f'|format(achat) }} | {{ ('−' ~ '%.2f'|format(credit)) if credit > 0 else '0.00' }} | {{ '%.2f'|format(fixe) }} | **{{ '%.2f'|format(total) }} CHF** |
+        {% for label, k in [("Aujourd'hui","jour"),("Ce mois","mois"),("Cette année","annee")] %}{% set hp = states('sensor.facture_conso_hp_' ~ k)|float(0) %}{% set hc = states('sensor.facture_conso_hc_' ~ k)|float(0) %}{% set inj = states('sensor.facture_injection_' ~ k)|float(0) %}{% set achat = states('sensor.facture_cout_double_' ~ k)|float(0) + (avant if k == 'annee' else 0) %}{% set credit = inj*pi %}{% set total = states('sensor.facture_estimee_' ~ k)|float(0) %}{% set fixe = [total - achat + credit, 0] | max %}| {{ label }} | {{ '%.1f'|format(hp) }} | {{ '%.1f'|format(hc) }} | {{ '%.2f'|format(achat) }} | {{ ('−' ~ '%.2f'|format(credit)) if credit > 0 else '0.00' }} | {{ '%.2f'|format(fixe) }} | **{{ '%.2f'|format(total) }} CHF** |
         {% endfor %}
-        *Estimation : kWh × prix HP/HC actuels (CHF/kWh) − reprise de l'injection + frais fixes. « Aujourd'hui » court depuis minuit ; les frais fixes sont comptés depuis le début du suivi (voir Réglages).*
+        *Estimation : achat = kWh valorisés au prix HP/HC du moment (tarif DOUBLE) − reprise de l'injection + frais fixes. « Aujourd'hui » court depuis minuit ; les frais fixes sont comptés depuis le début du suivi. « Cette année » inclut l'achat antérieur au suivi des coûts (voir Réglages).*
       grid_options:
         columns: full
-  - type: grid
-    cards:
-    - type: heading
-      heading: DOUBLE (HP/HC) vs VARIO (dynamique)
+      type: markdown
+    type: grid
+  - cards:
+    - heading: DOUBLE (HP/HC) vs VARIO (dynamique)
       icon: mdi:scale-balance
-    - type: markdown
-      content: |-
+      type: heading
+    - content: |-
         Suivi depuis le **{{ states('input_datetime.facture_suivi_depuis')[:16] }}** — achat d'électricité uniquement (import réseau).
 
         | Période | DOUBLE | VARIO | Écart VARIO − DOUBLE | Écart |
@@ -60,136 +57,324 @@ views:
         *Écart négatif = le tarif dynamique aurait coûté moins cher. Chaque kWh est valorisé au prix du moment (créneau de 15 min pour VARIO, HP/HC pour DOUBLE).*
       grid_options:
         columns: full
-    - type: heading
-      heading: Prix du kWh maintenant
+      type: markdown
+    - heading: Prix du kWh maintenant
       icon: mdi:flash
-    - type: tile
-      entity: sensor.facture_prix_double_maintenant
+      type: heading
+    - entity: sensor.facture_prix_double_maintenant
+      grid_options:
+        columns: 6
       name: DOUBLE – maintenant
+      type: tile
+    - entity: sensor.facture_prix_vario_maintenant
       grid_options:
         columns: 6
-    - type: tile
-      entity: sensor.facture_prix_vario_maintenant
       name: VARIO – maintenant
+      type: tile
+    - entity: sensor.facture_vario_min_du_jour
       grid_options:
         columns: 6
-    - type: tile
-      entity: sensor.facture_vario_min_du_jour
       name: VARIO – min du jour
+      type: tile
+    - entity: sensor.facture_vario_max_du_jour
       grid_options:
         columns: 6
-    - type: tile
-      entity: sensor.facture_vario_max_du_jour
       name: VARIO – max du jour
-      grid_options:
-        columns: 6
-  - type: grid
-    cards:
-    - type: heading
-      heading: Tarifs
+      type: tile
+    type: grid
+  - cards:
+    - heading: Tarifs
       icon: mdi:tag-multiple
-    - type: tile
-      entity: sensor.facture_tarif_actif
-      name: Tarif en cours
+      type: heading
+    - entity: sensor.facture_tarif_actif
       grid_options:
         columns: 4
       icon: mdi:clock-time-four-outline
-    - type: tile
-      entity: sensor.facture_prix_hp
-      name: Prix HP
+      name: Tarif en cours
+      type: tile
+    - entity: sensor.facture_prix_hp
       grid_options:
         columns: 4
       icon: mdi:weather-sunny
-    - type: tile
-      entity: sensor.facture_prix_hc
-      name: Prix HC
+      name: Prix HP
+      type: tile
+    - entity: sensor.facture_prix_hc
       grid_options:
         columns: 4
       icon: mdi:weather-night
-    - type: heading
-      heading: Réglages
+      name: Prix HC
+      type: tile
+    - heading: Réglages
       heading_style: subtitle
-    - type: tile
-      entity: input_number.facture_prix_reprise_injection
+      type: heading
+    - entity: input_number.facture_prix_reprise_injection
+      grid_options:
+        columns: 6
       name: Prix reprise injection
+      type: tile
+    - entity: input_number.facture_frais_fixes_mensuels
       grid_options:
         columns: 6
-    - type: tile
-      entity: input_number.facture_frais_fixes_mensuels
       name: Frais fixes / mois
+      type: tile
+    - entity: input_datetime.facture_suivi_donnees_depuis
       grid_options:
         columns: 6
-    - type: tile
-      entity: input_datetime.facture_suivi_donnees_depuis
       name: Frais fixes comptés depuis
+      type: tile
+    - entity: input_number.facture_achat_avant_suivi
       grid_options:
         columns: 6
-  - type: grid
-    cards:
-    - type: heading
-      heading: Historique
+      name: Achat avant suivi des coûts
+      type: tile
+    type: grid
+  - cards:
+    - heading: Historique
       icon: mdi:chart-line
-    - type: history-graph
-      title: Prix du kWh (24 dernières heures)
-      hours_to_show: 24
-      grid_options:
-        columns: full
-        rows: 6
-      entities:
+      type: heading
+    - entities:
       - entity: sensor.facture_prix_vario_maintenant
         name: VARIO
       - entity: sensor.facture_prix_double_maintenant
         name: DOUBLE
-  - type: grid
-    cards:
-    - type: heading
-      heading: Consommation
-      icon: mdi:chart-bar
-    - type: statistics-graph
-      title: Import HP / HC par jour
-      chart_type: bar
-      days_to_show: 30
-      period: day
-      stat_types:
-      - change
       grid_options:
         columns: full
-      entities:
-      - entity: sensor.facture_p1_import_hp
-        name: HP
-        color: orange
-      - entity: sensor.facture_p1_import_hc
-        name: HC
-        color: blue
-    - type: statistics-graph
-      title: Import HP / HC par mois
-      chart_type: bar
+        rows: 6
+      hours_to_show: 24
+      title: Prix du kWh (24 dernières heures)
+      type: history-graph
+    - chart_type: bar
       days_to_show: 365
+      entities:
+      - color: orange
+        entity: sensor.facture_cout_double_mois
+        name: DOUBLE
+      - color: blue
+        entity: sensor.facture_cout_vario_mois
+        name: VARIO
+      grid_options:
+        columns: full
       period: month
       stat_types:
       - change
+      title: 'Coût par mois : DOUBLE vs VARIO'
+      type: statistics-graph
+    - chart_type: bar
+      days_to_show: 30
+      entities:
+      - color: orange
+        entity: sensor.facture_cout_double_jour
+        name: DOUBLE
+      - color: blue
+        entity: sensor.facture_cout_vario_jour
+        name: VARIO
       grid_options:
         columns: full
-      entities:
-      - entity: sensor.facture_p1_import_hp
-        name: HP
-        color: orange
-      - entity: sensor.facture_p1_import_hc
-        name: HC
-        color: blue
-    - type: statistics-graph
-      title: Injection par jour
-      chart_type: bar
-      days_to_show: 30
       period: day
       stat_types:
       - change
+      title: 'Coût par jour (30 jours) : DOUBLE vs VARIO'
+      type: statistics-graph
+    type: grid
+  - cards:
+    - heading: Consommation
+      icon: mdi:chart-bar
+      type: heading
+    - chart_type: bar
+      days_to_show: 30
+      entities:
+      - color: orange
+        entity: sensor.facture_p1_import_hp
+        name: HP
+      - color: blue
+        entity: sensor.facture_p1_import_hc
+        name: HC
       grid_options:
         columns: full
+      period: day
+      stat_types:
+      - change
+      title: Import HP / HC par jour
+      type: statistics-graph
+    - chart_type: bar
+      days_to_show: 365
       entities:
-      - entity: sensor.facture_p1_injection
+      - color: orange
+        entity: sensor.facture_p1_import_hp
+        name: HP
+      - color: blue
+        entity: sensor.facture_p1_import_hc
+        name: HC
+      grid_options:
+        columns: full
+      period: month
+      stat_types:
+      - change
+      title: Import HP / HC par mois
+      type: statistics-graph
+    - chart_type: bar
+      days_to_show: 30
+      entities:
+      - color: green
+        entity: sensor.facture_p1_injection
         name: Injection
-        color: green
+      grid_options:
+        columns: full
+      period: day
+      stat_types:
+      - change
+      title: Injection par jour
+      type: statistics-graph
+    type: grid
+  title: Facture et comparatif
+  type: sections
+- icon: mdi:piggy-bank-outline
+  max_columns: 3
+  path: economies
+  sections:
+  - cards:
+    - heading: Économies estimées
+      icon: mdi:piggy-bank-outline
+      type: heading
+    - entity: sensor.facture_economie_totale_jour
+      grid_options:
+        columns: 4
+      icon: mdi:calendar-today
+      name: Aujourd'hui
+      type: tile
+      vertical: true
+    - entity: sensor.facture_economie_totale_mois
+      grid_options:
+        columns: 4
+      icon: mdi:calendar-month
+      name: Ce mois
+      type: tile
+      vertical: true
+    - entity: sensor.facture_economie_totale_annee
+      grid_options:
+        columns: 4
+      icon: mdi:calendar
+      name: Cette année
+      type: tile
+      vertical: true
+    - content: |
+        Suivi depuis le **{{ states('input_datetime.facture_economies_suivi_depuis')[:16] }}** — économies par rapport au prix de référence ({{ '%.4f'|format(states('input_number.facture_economies_prix_reference')|float(0) if states('input_number.facture_economies_prix_reference')|float(0) > 0 else states('sensor.facture_prix_hp')|float(0)) }} CHF/kWh).
+
+        | Type | Aujourd'hui | Ce mois | Cette année |
+        |:--|--:|--:|--:|
+        {% for label, k in [('Borne go-e','borne'),('Batterie HC','batterie'),('ECS (PAC)','ecs')] %}| {{ label }} | {{ '%+.2f'|format(states('sensor.facture_economie_' ~ k ~ '_jour')|float(0)) }} CHF | {{ '%+.2f'|format(states('sensor.facture_economie_' ~ k ~ '_mois')|float(0)) }} CHF | {{ '%+.2f'|format(states('sensor.facture_economie_' ~ k ~ '_annee')|float(0)) }} CHF |
+        {% endfor %}| **Total** | **{{ '%+.2f'|format(states('sensor.facture_economie_totale_jour')|float(0)) }} CHF** | **{{ '%+.2f'|format(states('sensor.facture_economie_totale_mois')|float(0)) }} CHF** | **{{ '%+.2f'|format(states('sensor.facture_economie_totale_annee')|float(0)) }} CHF** |
+      grid_options:
+        columns: full
+      type: markdown
+    type: grid
+  - cards:
+    - heading: Détail depuis le début du suivi
+      icon: mdi:format-list-bulleted
+      type: heading
+    - content: |
+        | Type | Poste | CHF |
+        |:--|:--|--:|
+        | Borne go-e | Charge solaire (évite l'achat, renonce à la reprise) | {{ '%+.2f'|format(state_attr('sensor.facture_economie_cumulee_borne','eco_solaire')|float(0)) }} |
+        | Borne go-e | Charge réseau en heures creuses | {{ '%+.2f'|format(state_attr('sensor.facture_economie_cumulee_borne','eco_reseau')|float(0)) }} |
+        | Batterie HC | Achat évité par la décharge | {{ '%+.2f'|format(state_attr('sensor.facture_economie_cumulee_batterie','valeur_decharge')|float(0)) }} |
+        | Batterie HC | Coût de la charge | {{ '%+.2f'|format(-(state_attr('sensor.facture_economie_cumulee_batterie','cout_charge')|float(0))) }} |
+        | ECS (PAC) | Eau chaude produite ({{ '%.1f'|format(states('sensor.facture_energie_pac_ecs')|float(0)) }} kWh) | {{ '%+.2f'|format(states('sensor.facture_economie_cumulee_ecs')|float(0)) }} |
+
+        Consommation de la PAC depuis le début du suivi : **ECS {{ '%.1f'|format(states('sensor.facture_energie_pac_ecs')|float(0)) }} kWh**, chauffage {{ '%.1f'|format(states('sensor.facture_energie_pac_chauffage')|float(0)) }} kWh. Production d'eau chaude en cours : **{{ 'oui' if is_state('binary_sensor.facture_ecs_production_en_cours','on') else 'non' }}**.
+      grid_options:
+        columns: full
+      type: markdown
+    type: grid
+  - cards:
+    - heading: Historique
+      icon: mdi:chart-bar
+      type: heading
+    - chart_type: bar
+      days_to_show: 365
+      entities:
+      - color: green
+        entity: sensor.facture_economie_borne_mois
+        name: Borne
+      - color: blue
+        entity: sensor.facture_economie_batterie_mois
+        name: Batterie HC
+      - color: orange
+        entity: sensor.facture_economie_ecs_mois
+        name: ECS
+      grid_options:
+        columns: full
+      period: month
+      stat_types:
+      - change
+      title: Économies par mois
+      type: statistics-graph
+    - chart_type: bar
+      days_to_show: 30
+      entities:
+      - color: green
+        entity: sensor.facture_economie_borne_jour
+        name: Borne
+      - color: blue
+        entity: sensor.facture_economie_batterie_jour
+        name: Batterie HC
+      - color: orange
+        entity: sensor.facture_economie_ecs_jour
+        name: ECS
+      grid_options:
+        columns: full
+      period: day
+      stat_types:
+      - change
+      title: Économies par jour (30 jours)
+      type: statistics-graph
+    type: grid
+  - cards:
+    - heading: Réglages
+      icon: mdi:cog
+      type: heading
+    - entity: input_number.facture_economies_prix_reference
+      grid_options:
+        columns: 6
+      name: Prix de référence (0 = prix HP)
+      type: tile
+    - entity: input_number.facture_prix_reprise_injection
+      grid_options:
+        columns: 6
+      name: Prix reprise injection
+      type: tile
+    - entity: input_datetime.facture_economies_suivi_depuis
+      grid_options:
+        columns: 6
+      name: Suivi depuis
+      type: tile
+    - entity: input_number.facture_ecs_seuil_ballon
+      name: 'ECS : seuil de montée du ballon'
+      type: tile
+    - entity: input_number.facture_ecs_seuil_circuit
+      name: 'ECS : seuil de montée du circuit'
+      type: tile
+    - entity: binary_sensor.facture_ecs_production_en_cours
+      name: 'ECS : production en cours'
+      type: tile
+    - heading: Méthode
+      heading_style: subtitle
+      icon: mdi:information-outline
+      type: heading
+    - content: |
+        **Économie = kWh × (prix de référence − prix payé)**, calculé au prix du moment.
+
+        - **Borne go-e** : charge solaire payée au prix de reprise, charge réseau au prix DOUBLE du moment (HP ou HC).
+        - **Batterie HC** : kWh déchargés valorisés au prix DOUBLE du moment, moins les kWh chargés (prix DOUBLE dans la fenêtre tarif bas, prix de reprise sinon). Les pertes de la batterie sont incluses. Un jour peut être négatif : la charge de nuit précède la décharge.
+        - **ECS (PAC)** : consommation du Shelly de la PAC, comptée uniquement quand elle produit de l'eau chaude. La PAC fait l'un ou l'autre : elle chauffe le circuit de chauffage (sa température monte), ou elle charge le ballon (la sonde du ballon monte, ou le circuit ne monte plus). Les deux seuils ci-dessus règlent cette détection (°C/h). Le reste de la consommation est attribué au chauffage. Les kWh d'ECS sont payés au prix de reprise en palier solaire (consigne ECS « Solaire » ou « Solaire fort »), sinon au prix DOUBLE du moment. La détection peut se tromper de 2 ou 3 minutes au début et à la fin de chaque cycle.
+
+        Calcul vers l'avant uniquement, rien n'est rétroactif. Ce sont des estimations, pas des montants facturés.
+      grid_options:
+        columns: full
+      type: markdown
+    type: grid
+  title: Économies
+  type: sections
 - title: Paramètres
   path: parametres
   icon: mdi:cog
@@ -268,5 +453,9 @@ views:
         **Unités**
 
         Les capteurs en Wh ou MWh sont convertis automatiquement en kWh.
+
+        **Économies (optionnel)**
+
+        L'onglet Économies lit `packages/facture_economies.yaml`. Si ce fichier n'est pas installé, ses valeurs restent à 0 ou indisponibles : retire l'onglet du dashboard.
       grid_options:
         columns: full
